@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>device-playwright · Dashboard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2d3148;
+    --text: #e2e8f0;
+    --muted: #6b7280;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #f59e0b;
+    --blue: #3b82f6;
+    --purple: #a855f7;
+    --cyan: #06b6d4;
+    --orange: #f97316;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 13px;
+    height: 100vh;
+    display: grid;
+    grid-template-rows: 48px 1fr;
+    overflow: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 12px;
+  }
+  header h1 { font-size: 14px; font-weight: 600; letter-spacing: 0.5px; }
+  header .badge {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  #run-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+  }
+  .run-badge {
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-weight: 600;
+    font-size: 10px;
+  }
+  .run-badge.passed  { background: rgba(34,197,94,0.15); color: var(--green); }
+  .run-badge.failed  { background: rgba(239,68,68,0.15); color: var(--red); }
+  .run-badge.running { background: rgba(59,130,246,0.15); color: var(--blue); }
+  #ws-status {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  #ws-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+    transition: background 0.3s;
+  }
+  #ws-dot.connected { background: var(--green); }
+
+  /* ── Main layout ── */
+  main {
+    display: grid;
+    grid-template-columns: 1fr 400px;
+    overflow: hidden;
+  }
+
+  /* ── Left: devices + flow ── */
+  .left-panel {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+  }
+
+  /* ── Device grid ── */
+  #device-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .device-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    min-width: 200px;
+    transition: border-color 0.2s;
+  }
+  .device-card.active { border-color: var(--blue); }
+  .device-card.auth-success { border-color: var(--green); animation: pulse-green 0.6s ease-out; }
+  .device-card.auth-fail { border-color: var(--red); animation: pulse-red 0.6s ease-out; }
+
+  @keyframes pulse-green {
+    0% { box-shadow: 0 0 0 0 rgba(34,197,94,0.5); }
+    100% { box-shadow: 0 0 0 8px rgba(34,197,94,0); }
+  }
+  @keyframes pulse-red {
+    0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.5); }
+    100% { box-shadow: 0 0 0 8px rgba(239,68,68,0); }
+  }
+
+  .device-id { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .device-status-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .conn-badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 3px; font-weight: 600;
+  }
+  .conn-badge.connected { background: rgba(34,197,94,0.15); color: var(--green); }
+  .conn-badge.disconnected { background: rgba(239,68,68,0.15); color: var(--red); }
+  .door-indicator { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .door-icon { font-size: 18px; }
+  .last-auth {
+    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px;
+  }
+  .auth-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .auth-dot.success { background: var(--green); }
+  .auth-dot.denied  { background: var(--red); }
+  .no-devices { padding: 16px; color: var(--muted); font-size: 12px; }
+
+  /* ── Flow timeline ── */
+  .flow-section { display: flex; flex-direction: column; overflow: hidden; }
+  .section-header {
+    padding: 10px 16px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+    color: var(--muted); text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .flow-filter { display: flex; gap: 6px; }
+  .filter-btn {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 4px; color: var(--muted); font-family: inherit;
+    font-size: 10px; padding: 2px 8px; cursor: pointer; transition: all 0.15s;
+  }
+  .filter-btn.active, .filter-btn:hover { border-color: var(--blue); color: var(--blue); }
+
+  #flow-timeline { overflow-y: auto; padding: 8px 0; flex: 1; }
+
+  .flow-entry {
+    display: grid; grid-template-columns: 64px 20px 1fr;
+    gap: 8px; align-items: start; padding: 4px 16px; transition: background 0.15s;
+  }
+  .flow-entry:hover { background: var(--surface2); }
+  .flow-time { color: var(--muted); font-size: 11px; text-align: right; padding-top: 1px; white-space: nowrap; }
+  .flow-dot-col { display: flex; flex-direction: column; align-items: center; }
+  .flow-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+  .flow-line { width: 1px; flex: 1; min-height: 12px; background: var(--border); margin-top: 2px; }
+  .flow-body { padding-bottom: 8px; }
+  .flow-desc { font-size: 12px; line-height: 1.4; }
+  .flow-meta { font-size: 10px; color: var(--muted); margin-top: 2px; display: flex; gap: 8px; }
+  .flow-user { color: var(--cyan); }
+  .flow-device { color: var(--purple); }
+
+  .cat-AUTH_SUCCESS .flow-dot { background: var(--green); }
+  .cat-AUTH_SUCCESS .flow-desc { color: var(--green); }
+  .cat-AUTH_FAIL .flow-dot { background: var(--red); }
+  .cat-AUTH_FAIL .flow-desc { color: var(--red); }
+  .cat-DOOR .flow-dot { background: var(--blue); }
+  .cat-DOOR .flow-desc { color: var(--blue); }
+  .cat-DEVICE .flow-dot { background: var(--yellow); }
+  .cat-DEVICE .flow-desc { color: var(--yellow); }
+  .cat-OTHER .flow-dot { background: var(--muted); }
+
+  /* ── Right panel ── */
+  .right-panel {
+    display: grid;
+    grid-template-rows: minmax(220px, 45%) 1fr;
+    overflow: hidden;
+  }
+
+  /* ── Test panel ── */
+  .test-panel { display: flex; flex-direction: column; overflow: hidden; border-bottom: 1px solid var(--border); }
+  #test-tree { overflow-y: auto; flex: 1; }
+
+  .suite-row {
+    border-bottom: 1px solid var(--border);
+  }
+  .suite-header {
+    padding: 7px 16px;
+    display: flex; align-items: center; gap: 8px;
+    cursor: pointer;
+    background: var(--surface);
+    user-select: none;
+  }
+  .suite-header:hover { background: var(--surface2); }
+  .suite-chevron { font-size: 10px; color: var(--muted); transition: transform 0.15s; width: 12px; }
+  .suite-row.collapsed .suite-chevron { transform: rotate(-90deg); }
+  .suite-row.collapsed .suite-body { display: none; }
+  .suite-name { flex: 1; font-size: 12px; }
+  .suite-status {
+    font-size: 10px; padding: 1px 6px; border-radius: 3px; font-weight: 600;
+  }
+  .suite-status.running { background: rgba(59,130,246,0.15); color: var(--blue); }
+  .suite-status.done-pass { background: rgba(34,197,94,0.15); color: var(--green); }
+  .suite-status.done-fail { background: rgba(239,68,68,0.15); color: var(--red); }
+  .suite-dur { font-size: 10px; color: var(--muted); }
+
+  .suite-body { padding: 4px 0; }
+  .test-row {
+    padding: 5px 16px 5px 36px;
+    display: flex; align-items: center; gap: 8px;
+    cursor: default; transition: background 0.1s;
+  }
+  .test-row:hover { background: var(--surface2); }
+  .test-icon { font-size: 12px; width: 14px; flex-shrink: 0; }
+  .test-name { flex: 1; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .test-dur { font-size: 10px; color: var(--muted); flex-shrink: 0; }
+  .trace-btn {
+    font-size: 10px; padding: 1px 6px; border-radius: 3px;
+    background: rgba(59,130,246,0.15); color: var(--blue);
+    border: 1px solid rgba(59,130,246,0.3);
+    cursor: pointer; flex-shrink: 0;
+    transition: all 0.15s;
+  }
+  .trace-btn:hover { background: rgba(59,130,246,0.25); }
+
+  .test-row.status-running .test-icon::before { content: '⟳'; color: var(--blue); }
+  .test-row.status-passed  .test-icon::before { content: '✓'; color: var(--green); }
+  .test-row.status-failed  .test-icon::before { content: '✗'; color: var(--red); }
+  .test-row.status-skipped .test-icon::before { content: '–'; color: var(--muted); }
+  .test-row.status-pending .test-icon::before { content: '○'; color: var(--muted); }
+
+  .test-error {
+    padding: 4px 16px 8px 36px;
+    font-size: 10px; color: var(--red);
+    white-space: pre-wrap; word-break: break-all;
+  }
+
+  .no-tests { padding: 16px; color: var(--muted); font-size: 12px; }
+
+  /* ── Event log ── */
+  .event-log-panel { display: flex; flex-direction: column; overflow: hidden; }
+  #event-log { overflow-y: auto; flex: 1; }
+
+  .event-row {
+    padding: 6px 16px; border-bottom: 1px solid var(--border);
+    cursor: default; transition: background 0.1s;
+  }
+  .event-row:hover { background: var(--surface2); }
+  .event-row-top { display: flex; align-items: center; gap: 8px; }
+  .event-time { color: var(--muted); font-size: 10px; flex-shrink: 0; }
+  .event-code {
+    font-size: 10px; padding: 1px 5px; border-radius: 3px;
+    background: var(--surface2); color: var(--muted); flex-shrink: 0;
+  }
+  .event-desc { font-size: 11px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .event-meta { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+  .cat-AUTH_SUCCESS .event-desc { color: var(--green); }
+  .cat-AUTH_SUCCESS .event-code { color: var(--green); background: rgba(34,197,94,0.1); }
+  .cat-AUTH_FAIL .event-desc { color: var(--red); }
+  .cat-AUTH_FAIL .event-code { color: var(--red); background: rgba(239,68,68,0.1); }
+  .cat-DOOR .event-code { color: var(--blue); background: rgba(59,130,246,0.1); }
+  .cat-DEVICE .event-code { color: var(--yellow); background: rgba(245,158,11,0.1); }
+
+  #event-count {
+    background: var(--surface2); border-radius: 10px;
+    padding: 1px 7px; font-size: 10px; color: var(--text);
+  }
+
+  /* ── Trace Modal ── */
+  #trace-modal {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+  #trace-modal.open { display: flex; }
+  .trace-dialog {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    width: min(900px, 90vw);
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .trace-dialog-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .trace-result-badge {
+    padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 700;
+  }
+  .trace-result-badge.passed { background: rgba(34,197,94,0.15); color: var(--green); }
+  .trace-result-badge.failed { background: rgba(239,68,68,0.15); color: var(--red); }
+  .trace-test-name { flex: 1; font-size: 13px; font-weight: 600; }
+  .trace-duration { font-size: 11px; color: var(--muted); }
+  .trace-close {
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    font-size: 16px; width: 28px; height: 28px; border-radius: 4px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .trace-close:hover { background: var(--surface2); color: var(--text); }
+
+  .trace-body { overflow-y: auto; padding: 12px 20px; flex: 1; }
+  .trace-suite { font-size: 10px; color: var(--muted); margin-bottom: 12px; }
+
+  .trace-entry {
+    display: grid; grid-template-columns: 60px 24px 1fr;
+    gap: 8px; align-items: start; margin-bottom: 2px;
+  }
+  .trace-offset { font-size: 10px; color: var(--muted); text-align: right; padding-top: 3px; }
+  .trace-icon-col { display: flex; flex-direction: column; align-items: center; }
+  .trace-icon {
+    width: 20px; height: 20px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; flex-shrink: 0;
+  }
+  .trace-vline { width: 1px; flex: 1; min-height: 8px; background: var(--border); }
+  .trace-content { padding-bottom: 10px; }
+  .trace-entry-name { font-size: 12px; }
+  .trace-entry-detail { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+  .trace-entry.kind-action .trace-icon { background: rgba(59,130,246,0.15); color: var(--blue); }
+  .trace-entry.kind-action .trace-entry-name { color: var(--blue); }
+  .trace-entry.kind-event .trace-icon { background: rgba(6,182,212,0.15); color: var(--cyan); }
+  .trace-entry.kind-event .trace-entry-name { color: var(--cyan); }
+  .trace-entry.kind-assert.assert-pass .trace-icon { background: rgba(34,197,94,0.15); color: var(--green); }
+  .trace-entry.kind-assert.assert-pass .trace-entry-name { color: var(--green); }
+  .trace-entry.kind-assert.assert-fail .trace-icon { background: rgba(239,68,68,0.15); color: var(--red); }
+  .trace-entry.kind-assert.assert-fail .trace-entry-name { color: var(--red); }
+  .trace-entry.kind-error .trace-icon { background: rgba(239,68,68,0.15); color: var(--red); }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* spinner animation */
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .spinning { display: inline-block; animation: spin 1s linear infinite; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>device-playwright</h1>
+  <span class="badge">Dashboard</span>
+  <div id="run-summary"></div>
+  <div id="ws-status">
+    <div id="ws-dot"></div>
+    <span id="ws-label">Connecting…</span>
+  </div>
+</header>
+
+<main>
+  <!-- LEFT: devices + event flow -->
+  <div class="left-panel">
+    <div id="device-grid">
+      <div class="no-devices" id="no-devices-msg">Waiting for devices…</div>
+    </div>
+
+    <div class="flow-section">
+      <div class="section-header">
+        Event Flow
+        <div class="flow-filter">
+          <button class="filter-btn active" data-cat="ALL">All</button>
+          <button class="filter-btn" data-cat="AUTH_SUCCESS">✓ Auth</button>
+          <button class="filter-btn" data-cat="AUTH_FAIL">✗ Fail</button>
+          <button class="filter-btn" data-cat="DOOR">🚪 Door</button>
+        </div>
+      </div>
+      <div id="flow-timeline"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT: tests + event log -->
+  <div class="right-panel">
+    <!-- Test panel -->
+    <div class="test-panel">
+      <div class="section-header">
+        Tests
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span id="test-pass-count" style="font-size:10px;color:var(--green)">0 passed</span>
+          <span id="test-fail-count" style="font-size:10px;color:var(--red)">0 failed</span>
+        </div>
+      </div>
+      <div id="test-tree">
+        <div class="no-tests" id="no-tests-msg">Waiting for test run…</div>
+      </div>
+    </div>
+
+    <!-- Event log -->
+    <div class="event-log-panel">
+      <div class="section-header">
+        Event Log
+        <span id="event-count">0</span>
+      </div>
+      <div id="event-log"></div>
+    </div>
+  </div>
+</main>
+
+<!-- Trace viewer modal -->
+<div id="trace-modal">
+  <div class="trace-dialog">
+    <div class="trace-dialog-header">
+      <span id="trace-result-badge" class="trace-result-badge"></span>
+      <span id="trace-test-name" class="trace-test-name"></span>
+      <span id="trace-duration" class="trace-duration"></span>
+      <button class="trace-close" onclick="closeTrace()">✕</button>
+    </div>
+    <div class="trace-body">
+      <div id="trace-suite" class="trace-suite"></div>
+      <div id="trace-entries"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────────────────
+const deviceCards = new Map();
+let totalEvents = 0;
+let activeFilter = 'ALL';
+const MAX_FLOW_ROWS = 100;
+const MAX_LOG_ROWS  = 200;
+
+// suites: Map<suiteName, SuiteRecord>
+let suitesState = new Map();
+// traces: Map<"suiteName::testName", TestTrace>
+const traceMap = new Map();
+
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+const wsUrl = `ws://${location.host}`;
+let ws;
+
+function connect() {
+  ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => {
+    document.getElementById('ws-dot').classList.add('connected');
+    document.getElementById('ws-label').textContent = 'Live';
+  };
+
+  ws.onclose = () => {
+    document.getElementById('ws-dot').classList.remove('connected');
+    document.getElementById('ws-label').textContent = 'Reconnecting…';
+    setTimeout(connect, 2000);
+  };
+
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+
+    if (msg.type === 'init') {
+      // init: { deviceStates, suites, traces }
+      (msg.deviceStates || []).forEach(state => updateDeviceCard(state));
+      const initSuites = msg.suites || [];
+      suitesState = new Map(initSuites.map(s => [s.suiteName, s]));
+      renderTestTree();
+    }
+    else if (msg.type === 'device_event') {
+      updateDeviceCard(msg.deviceState);
+      appendFlowEvent(msg.event);
+      appendEventLog(msg.event);
+      flashCard(msg.event);
+    }
+    else if (msg.type === 'test_event') {
+      const suites = msg.suites || [];
+      suitesState = new Map(suites.map(s => [s.suiteName, s]));
+      renderTestTree();
+      updateRunSummary();
+    }
+    else if (msg.type === 'trace_saved') {
+      const key = `${msg.trace.suiteName}::${msg.trace.testName}`;
+      traceMap.set(key, msg.trace);
+      // update trace button on matching test row
+      const btn = document.querySelector(`[data-trace-key="${CSS.escape(key)}"]`);
+      if (btn) btn.style.display = '';
+    }
+  };
+}
+
+connect();
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function tsMs(unix) {
+  // unix in seconds (device events) or ms (test events)
+  const d = unix > 1e11 ? new Date(unix) : new Date(unix * 1000);
+  return d.toLocaleTimeString('ko-KR', { hour12: false });
+}
+function hex(n) { return '0x' + n.toString(16).toUpperCase().padStart(4, '0'); }
+function fmtMs(ms) { return ms == null ? '' : ms < 1000 ? `${ms}ms` : `${(ms/1000).toFixed(2)}s`; }
+
+// ── Device Cards ─────────────────────────────────────────────────────────────
+const DOOR_ICONS = { LOCKED:'🔒', UNLOCKED:'🔓', OPEN:'🚪', FORCED_OPEN:'⚠️', HELD_OPEN:'⏳', UNKNOWN:'❓' };
+
+function updateDeviceCard(state) {
+  document.getElementById('no-devices-msg')?.remove();
+  let card = deviceCards.get(state.deviceId);
+  if (!card) {
+    card = document.createElement('div');
+    card.className = 'device-card';
+    document.getElementById('device-grid').appendChild(card);
+    deviceCards.set(state.deviceId, card);
+  }
+  const conn = state.connectionState === 'CONNECTED';
+  const auth = state.lastAuth;
+  card.innerHTML = `
+    <div class="device-id">ID: ${state.deviceId}</div>
+    <div class="device-status-row">
+      <span class="conn-badge ${conn ? 'connected' : 'disconnected'}">${conn ? '● CONN' : '○ DISC'}</span>
+    </div>
+    <div class="door-indicator">
+      <span class="door-icon">${DOOR_ICONS[state.doorState] ?? '❓'}</span>
+      <span>${state.doorState ?? 'UNKNOWN'}</span>
+    </div>
+    ${auth ? `<div class="last-auth">
+      <div class="auth-dot ${auth.result === 'SUCCESS' ? 'success' : 'denied'}"></div>
+      <span style="color:var(--cyan)">${auth.userId || '—'}</span>
+      <span>${tsMs(auth.timestamp)}</span>
+    </div>` : ''}
+  `;
+}
+
+function flashCard(flowEvent) {
+  const card = deviceCards.get(flowEvent.deviceId);
+  if (!card) return;
+  card.classList.remove('auth-success', 'auth-fail', 'active');
+  requestAnimationFrame(() => {
+    if (flowEvent.category === 'AUTH_SUCCESS') card.classList.add('auth-success');
+    else if (flowEvent.category === 'AUTH_FAIL') card.classList.add('auth-fail');
+    else card.classList.add('active');
+    setTimeout(() => card.classList.remove('auth-success', 'auth-fail', 'active'), 700);
+  });
+}
+
+// ── Filter ────────────────────────────────────────────────────────────────────
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeFilter = btn.dataset.cat;
+    document.querySelectorAll('.flow-entry').forEach(el => {
+      el.style.display = shouldShow(el.dataset.cat) ? '' : 'none';
+    });
+  });
+});
+function shouldShow(cat) { return activeFilter === 'ALL' || activeFilter === cat; }
+
+// ── Flow Timeline ─────────────────────────────────────────────────────────────
+function appendFlowEvent(ev) {
+  const timeline = document.getElementById('flow-timeline');
+  const atBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 40;
+
+  const entry = document.createElement('div');
+  entry.className = `flow-entry cat-${ev.category}`;
+  entry.dataset.cat = ev.category;
+  if (!shouldShow(ev.category)) entry.style.display = 'none';
+
+  entry.innerHTML = `
+    <div class="flow-time">${tsMs(ev.timestamp)}</div>
+    <div class="flow-dot-col">
+      <div class="flow-dot"></div>
+      <div class="flow-line"></div>
+    </div>
+    <div class="flow-body">
+      <div class="flow-desc">${ev.description}</div>
+      <div class="flow-meta">
+        ${ev.userId ? `<span class="flow-user">${ev.userId}</span>` : ''}
+        <span class="flow-device">dev:${ev.deviceId}</span>
+        <span>${hex(ev.eventCode)}</span>
+      </div>
+    </div>
+  `;
+  timeline.appendChild(entry);
+  while (timeline.children.length > MAX_FLOW_ROWS) timeline.removeChild(timeline.firstChild);
+  if (atBottom) timeline.scrollTop = timeline.scrollHeight;
+}
+
+// ── Event Log ─────────────────────────────────────────────────────────────────
+function appendEventLog(ev) {
+  const log = document.getElementById('event-log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+
+  const row = document.createElement('div');
+  row.className = `event-row cat-${ev.category}`;
+  row.innerHTML = `
+    <div class="event-row-top">
+      <span class="event-time">${tsMs(ev.timestamp)}</span>
+      <span class="event-code">${hex(ev.eventCode)}</span>
+      <span class="event-desc">${ev.description}</span>
+    </div>
+    <div class="event-meta">
+      ${ev.userId ? `<span class="flow-user">${ev.userId}&nbsp;</span>` : ''}
+      dev:${ev.deviceId}
+    </div>
+  `;
+  log.insertBefore(row, log.firstChild);
+  while (log.children.length > MAX_LOG_ROWS) log.removeChild(log.lastChild);
+  document.getElementById('event-count').textContent = ++totalEvents;
+}
+
+// ── Test Tree ─────────────────────────────────────────────────────────────────
+function renderTestTree() {
+  document.getElementById('no-tests-msg')?.remove();
+  const tree = document.getElementById('test-tree');
+
+  for (const suite of suitesState.values()) {
+    let suiteRow = tree.querySelector(`[data-suite="${CSS.escape(suite.suiteName)}"]`);
+    if (!suiteRow) {
+      suiteRow = document.createElement('div');
+      suiteRow.className = 'suite-row';
+      suiteRow.dataset.suite = suite.suiteName;
+      suiteRow.innerHTML = `
+        <div class="suite-header" onclick="toggleSuite(this.parentElement)">
+          <span class="suite-chevron">▾</span>
+          <span class="suite-name">${escHtml(suite.suiteName || '(root)')}</span>
+          <span class="suite-status running">running</span>
+          <span class="suite-dur"></span>
+        </div>
+        <div class="suite-body"></div>
+      `;
+      tree.appendChild(suiteRow);
+    }
+
+    // Update suite status
+    const statusEl = suiteRow.querySelector('.suite-status');
+    const durEl    = suiteRow.querySelector('.suite-dur');
+    if (suite.status === 'done') {
+      const hasFail = suite.tests.some(t => t.status === 'failed');
+      statusEl.className = `suite-status ${hasFail ? 'done-fail' : 'done-pass'}`;
+      statusEl.textContent = hasFail ? 'failed' : 'passed';
+      durEl.textContent = fmtMs(suite.duration);
+    } else {
+      statusEl.className = 'suite-status running';
+      statusEl.textContent = 'running';
+      durEl.textContent = '';
+    }
+
+    // Update test rows
+    const body = suiteRow.querySelector('.suite-body');
+    for (const test of suite.tests) {
+      const testKey = `${suite.suiteName}::${test.testName}`;
+      let testRow = body.querySelector(`[data-test="${CSS.escape(testKey)}"]`);
+      if (!testRow) {
+        testRow = document.createElement('div');
+        testRow.dataset.test = testKey;
+        body.appendChild(testRow);
+      }
+
+      const traceKey = testKey;
+      const hasTrace = traceMap.has(traceKey);
+      testRow.className = `test-row status-${test.status}`;
+      testRow.innerHTML = `
+        <span class="test-icon"></span>
+        <span class="test-name" title="${escHtml(test.testName)}">${escHtml(test.testName)}</span>
+        <span class="test-dur">${fmtMs(test.duration)}</span>
+        <button class="trace-btn" data-trace-key="${escHtml(traceKey)}"
+          style="${hasTrace ? '' : 'display:none'}"
+          onclick="openTrace('${escJs(traceKey)}')">▷ trace</button>
+      `;
+
+      // Show error inline
+      const existingErr = body.querySelector(`[data-test-err="${CSS.escape(testKey)}"]`);
+      if (test.error && test.status === 'failed') {
+        if (!existingErr) {
+          const errEl = document.createElement('div');
+          errEl.className = 'test-error';
+          errEl.dataset.testErr = testKey;
+          errEl.textContent = test.error;
+          testRow.after(errEl);
+        }
+      } else {
+        existingErr?.remove();
+      }
+    }
+  }
+}
+
+function toggleSuite(row) {
+  row.classList.toggle('collapsed');
+}
+
+function updateRunSummary() {
+  let passed = 0, failed = 0, running = 0;
+  for (const suite of suitesState.values()) {
+    for (const t of suite.tests) {
+      if (t.status === 'passed') passed++;
+      else if (t.status === 'failed') failed++;
+      else if (t.status === 'running') running++;
+    }
+  }
+  document.getElementById('test-pass-count').textContent = `${passed} passed`;
+  document.getElementById('test-fail-count').textContent = `${failed} failed`;
+
+  const summary = document.getElementById('run-summary');
+  if (running > 0) {
+    summary.innerHTML = `<span class="run-badge running"><span class="spinning">⟳</span> running</span>`;
+  } else if (failed > 0) {
+    summary.innerHTML = `<span class="run-badge failed">✗ ${failed} failed</span><span class="run-badge passed">✓ ${passed} passed</span>`;
+  } else if (passed > 0) {
+    summary.innerHTML = `<span class="run-badge passed">✓ ${passed} passed</span>`;
+  } else {
+    summary.innerHTML = '';
+  }
+}
+
+// ── Trace Viewer ──────────────────────────────────────────────────────────────
+function openTrace(traceKey) {
+  const trace = traceMap.get(traceKey);
+  if (!trace) return;
+
+  document.getElementById('trace-result-badge').textContent = trace.result.toUpperCase();
+  document.getElementById('trace-result-badge').className = `trace-result-badge ${trace.result}`;
+  document.getElementById('trace-test-name').textContent = trace.testName;
+  document.getElementById('trace-duration').textContent = fmtMs(trace.duration);
+  document.getElementById('trace-suite').textContent = trace.suiteName ? `Suite: ${trace.suiteName}` : '';
+
+  const container = document.getElementById('trace-entries');
+  container.innerHTML = '';
+
+  const entries = trace.entries || [];
+  entries.forEach((entry, i) => {
+    const isLast = i === entries.length - 1;
+    const div = document.createElement('div');
+
+    let kindClass = `kind-${entry.kind}`;
+    let assertClass = '';
+    let iconChar = '→';
+
+    if (entry.kind === 'action') { iconChar = '→'; }
+    else if (entry.kind === 'event') { iconChar = '⚡'; }
+    else if (entry.kind === 'assert') {
+      iconChar = entry.passed ? '✓' : '✗';
+      assertClass = entry.passed ? 'assert-pass' : 'assert-fail';
+    }
+    else if (entry.kind === 'error') { iconChar = '!'; }
+
+    div.className = `trace-entry ${kindClass} ${assertClass}`;
+    div.innerHTML = `
+      <div class="trace-offset">${entry.offsetMs}ms</div>
+      <div class="trace-icon-col">
+        <div class="trace-icon">${iconChar}</div>
+        ${isLast ? '' : '<div class="trace-vline"></div>'}
+      </div>
+      <div class="trace-content">
+        <div class="trace-entry-name">${escHtml(entry.name)}</div>
+        ${entry.detail ? `<div class="trace-entry-detail">${escHtml(entry.detail)}</div>` : ''}
+        ${entry.eventCode ? `<div class="trace-entry-detail">${hex(entry.eventCode)}${entry.userId ? ' · user:' + escHtml(entry.userId) : ''}</div>` : ''}
+      </div>
+    `;
+    container.appendChild(div);
+  });
+
+  document.getElementById('trace-modal').classList.add('open');
+}
+
+function closeTrace() {
+  document.getElementById('trace-modal').classList.remove('open');
+}
+
+// Close modal on backdrop click
+document.getElementById('trace-modal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeTrace();
+});
+
+// Close modal on Escape
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeTrace();
+});
+
+// ── Utils ──────────────────────────────────────────────────────────────────────
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function escJs(str) {
+  return String(str).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+}
+</script>
+</body>
+</html>

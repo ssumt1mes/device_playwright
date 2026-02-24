@@ -5,6 +5,12 @@ export type DoorState = 'LOCKED' | 'UNLOCKED' | 'OPEN' | 'FORCED_OPEN' | 'HELD_O
 export type AuthResult = 'SUCCESS' | 'DENIED' | 'FAILED';
 export type ConnectionState = 'CONNECTED' | 'DISCONNECTED' | 'UNKNOWN';
 
+export interface DeviceConnectionInfo {
+  ipAddr?: string;
+  port?: number;
+  useSSL?: boolean;
+}
+
 export interface AuthRecord {
   userId: string;
   result: AuthResult;
@@ -27,6 +33,9 @@ export interface FlowEvent {
 export interface DeviceState {
   deviceId: number;
   connectionState: ConnectionState;
+  ipAddr?: string;
+  port?: number;
+  useSSL?: boolean;
   doorState: DoorState;
   lastAuth: AuthRecord | null;
   recentEvents: FlowEvent[];  // last 50 events
@@ -63,6 +72,13 @@ export class DeviceStateTracker {
       });
     }
     return this.states.get(deviceId)!;
+  }
+
+  setConnectionInfo(deviceId: number, info: DeviceConnectionInfo): void {
+    const state = this.getOrCreate(deviceId);
+    if (info.ipAddr !== undefined) state.ipAddr = info.ipAddr;
+    if (info.port !== undefined) state.port = info.port;
+    if (info.useSSL !== undefined) state.useSSL = info.useSSL;
   }
 
   onEvent(event: EventLog): FlowEvent {

@@ -55,7 +55,11 @@ export class DevicePlaywrightReporter {
   private readonly dashboardUrl: string;
 
   constructor(_globalConfig: unknown, options: ReporterOptions = {}) {
-    this.dashboardUrl = options.dashboardUrl ?? 'http://localhost:3333';
+    this.dashboardUrl = (
+      options.dashboardUrl ??
+      process.env.DEVICE_PLAYWRIGHT_DASHBOARD_URL ??
+      'http://localhost:3333'
+    );
   }
 
   onRunStart(_results: JestAggregatedResult): void {

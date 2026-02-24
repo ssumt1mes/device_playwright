@@ -10,8 +10,14 @@
     "typecheck": "tsc --noEmit",
     "typecheck:watch": "tsc --watch --noEmit",
     "test": "jest",
+    "test:dashboard": "npm run build && jest --reporters=default --reporters=./dist/reporter/DevicePlaywrightReporter.js",
+    "test:ui": "playwright test",
+    "test:ui:headed": "playwright test --headed",
     "test:watch": "jest --watch",
-    "example": "ts-node examples/basic-auth-test.ts"
+    "example": "ts-node examples/basic-auth-test.ts",
+    "dashboard": "ts-node examples/dashboard-standalone.ts",
+    "dashboard:mock": "DASH_SKIP_GATEWAY=1 DASH_MOCK_API=1 ts-node examples/dashboard-standalone.ts",
+    "dashboard:demo": "ts-node examples/dashboard-demo-seed.ts"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.12.0",
@@ -20,6 +26,7 @@
     "ws": "^8.19.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.52.0",
     "@types/express": "^5.0.6",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.0.0",
@@ -32,6 +39,12 @@
   "jest": {
     "preset": "ts-jest",
     "testEnvironment": "node",
+    "testPathIgnorePatterns": [
+      "<rootDir>/.claude/"
+    ],
+    "modulePathIgnorePatterns": [
+      "<rootDir>/.claude/"
+    ],
     "testMatch": [
       "**/tests/**/*.test.ts"
     ],

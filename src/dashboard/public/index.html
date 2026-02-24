@@ -131,6 +131,13 @@
   }
 
   .device-id { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .device-endpoint {
+    font-size: 10px;
+    color: var(--cyan);
+    margin-bottom: 6px;
+    word-break: break-all;
+  }
+  .device-endpoint.muted { color: var(--muted); }
   .device-status-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
   .conn-badge {
     font-size: 10px; padding: 1px 6px; border-radius: 3px; font-weight: 600;
@@ -534,6 +541,7 @@ function updateDeviceCard(state) {
   const auth = state.lastAuth;
   card.innerHTML = `
     <div class="device-id">ID: ${state.deviceId}</div>
+    ${state.ipAddr ? `<div class="device-endpoint">${escHtml(state.ipAddr)}:${state.port ?? '—'} · ${state.useSSL ? 'TLS' : 'TCP'}</div>` : '<div class="device-endpoint muted">endpoint unknown</div>'}
     <div class="device-status-row">
       <span class="conn-badge ${conn ? 'connected' : 'disconnected'}">${conn ? '● CONN' : '○ DISC'}</span>
     </div>

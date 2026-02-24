@@ -12,6 +12,8 @@ export interface EventMonitorOptions extends EventFilter {
   quiet?: boolean;
   /** gRPC stream queue size (default: 16) */
   queueSize?: number;
+  /** Hook called for every incoming event */
+  onEvent?: (event: EventLog, matched: boolean) => void;
 }
 
 /**
@@ -107,7 +109,14 @@ export class EventMonitor {
       console.log(`\x1b[90m${JSON.stringify(event)}\x1b[0m`);
     }
 
-    if (!matchesFilter(event, this.filter)) {
+    const matched = matchesFilter(event, this.filter);
+    try {
+      this.filter.onEvent?.(event, matched);
+    } catch (err) {
+      console.error('[EventMonitor] onEvent callback error:', err);
+    }
+
+    if (!matched) {
       return;
     }
 

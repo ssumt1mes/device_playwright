@@ -3,7 +3,12 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { EventService } from '../services/EventService';
-import { DeviceStateTracker, DeviceState, FlowEvent } from './DeviceStateTracker';
+import {
+  DeviceStateTracker,
+  DeviceState,
+  FlowEvent,
+  DeviceConnectionInfo,
+} from './DeviceStateTracker';
 import { EventLog } from '../types/events';
 import {
   TestReporterEvent, SuiteRecord, TestTrace,
@@ -13,6 +18,8 @@ export interface DashboardOptions {
   port?: number;
   traceDir?: string;
   quiet?: boolean;
+  /** Enable test-only mock APIs for Playwright/UI verification */
+  enableMockApi?: boolean;
 }
 
 type WsMessage =
@@ -56,11 +63,24 @@ export class DashboardServer {
     });
   }
 
-  async attachEventService(eventService: EventService, deviceIds: number[]): Promise<void> {
+  async attachEventService(
+    eventService: EventService,
+    deviceIds: number[],
+    connections: Array<DeviceConnectionInfo & { deviceId: number }> = []
+  ): Promise<void> {
+    if (connections.length > 0) {
+      for (const conn of connections) {
+        this.tracker.setConnectionInfo(conn.deviceId, conn);
+        this.tracker.setConnectionState(conn.deviceId, true);
+      }
+    }
+
     if (deviceIds.length > 0) {
       await eventService.enableMonitoringMulti(deviceIds);
       for (const id of deviceIds) this.tracker.getOrCreate(id);
     }
+    this.broadcastSnapshot();
+
     this.stream = eventService.subscribeRealtimeLog(32);
     this.stream.on('data', (event: EventLog) => this.injectEvent(event));
     this.stream.on('error', () => {});
@@ -100,6 +120,44 @@ export class DashboardServer {
           res.writeHead(204); res.end();
         } catch { res.writeHead(400); res.end(); }
       });
+      return;
+    }
+
+    if (this.options.enableMockApi && req.method === 'POST' && url === '/api/mock/device-event') {
+      this.readBody(req, (body) => {
+        try {
+          this.injectEvent(JSON.parse(body) as EventLog);
+          res.writeHead(204); res.end();
+        } catch { res.writeHead(400); res.end(); }
+      });
+      return;
+    }
+
+    if (this.options.enableMockApi && req.method === 'POST' && url === '/api/mock/device-connect') {
+      this.readBody(req, (body) => {
+        try {
+          const payload = JSON.parse(body) as {
+            deviceId: number;
+            ipAddr?: string;
+            port?: number;
+            useSSL?: boolean;
+            connected?: boolean;
+          };
+          this.tracker.getOrCreate(payload.deviceId);
+          this.tracker.setConnectionInfo(payload.deviceId, payload);
+          this.tracker.setConnectionState(payload.deviceId, payload.connected ?? true);
+          this.broadcastSnapshot();
+          res.writeHead(204); res.end();
+        } catch { res.writeHead(400); res.end(); }
+      });
+      return;
+    }
+
+    if (this.options.enableMockApi && req.method === 'POST' && url === '/api/mock/reset') {
+      this.resetState(true);
+      this.broadcastSnapshot();
+      res.writeHead(204);
+      res.end();
       return;
     }
 
@@ -181,6 +239,21 @@ export class DashboardServer {
     return filename;
   }
 
+  private resetState(clearTraceFiles: boolean): void {
+    this.tracker = new DeviceStateTracker();
+    this.suites.clear();
+    this.traces = [];
+    if (clearTraceFiles) {
+      try {
+        for (const file of fs.readdirSync(this.traceDir)) {
+          if (file.endsWith('.json')) fs.unlinkSync(path.join(this.traceDir, file));
+        }
+      } catch {
+        // ignore cleanup errors in test mode
+      }
+    }
+  }
+
   private listTraceFiles(): string[] {
     try { return fs.readdirSync(this.traceDir).filter(f => f.endsWith('.json')).reverse(); }
     catch { return []; }
@@ -189,5 +262,14 @@ export class DashboardServer {
   private broadcast(msg: WsMessage): void {
     const data = JSON.stringify(msg);
     this.wss.clients.forEach((c) => { if (c.readyState === WebSocket.OPEN) c.send(data); });
+  }
+
+  private broadcastSnapshot(): void {
+    this.broadcast({
+      type: 'init',
+      deviceStates: this.tracker.getAllStates(),
+      suites: [...this.suites.values()],
+      traces: this.listTraceFiles(),
+    });
   }
 }

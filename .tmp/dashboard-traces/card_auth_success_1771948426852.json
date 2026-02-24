@@ -1,0 +1,33 @@
+{
+  "suiteName": "auth.e2e",
+  "testName": "card auth success",
+  "startTime": 1771948426852,
+  "endTime": 1771948427272,
+  "duration": 420,
+  "result": "passed",
+  "deviceIds": [
+    2001
+  ],
+  "entries": [
+    {
+      "kind": "action",
+      "offsetMs": 40,
+      "name": "detectCard",
+      "detail": "user001"
+    },
+    {
+      "kind": "event",
+      "offsetMs": 180,
+      "name": "1:1 authentication success(card)",
+      "detail": "dev:2001",
+      "eventCode": 4102,
+      "userId": "user001"
+    },
+    {
+      "kind": "assert",
+      "offsetMs": 220,
+      "name": "toHaveEventCode(0x1006)",
+      "passed": true
+    }
+  ]
+}

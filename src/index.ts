@@ -28,5 +28,10 @@ export * from './types/config';
 export { DashboardServer } from './dashboard/DashboardServer';
 export { DeviceStateTracker } from './dashboard/DeviceStateTracker';
 
+// Reporter / Trace
+export { DevicePlaywrightReporter } from './reporter/DevicePlaywrightReporter';
+export { TestTracer } from './reporter/TestTracer';
+export * from './reporter/types';
+
 // Utilities
 export { getEventDescription, fullCode, loadEventCodeMap, codeByName } from './utils/eventCodes';

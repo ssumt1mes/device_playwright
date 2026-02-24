@@ -2,8 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as http from 'http';
 import { EventMonitor } from '../monitor/EventMonitor';
+import { matchesFilter } from '../monitor/EventFilter';
 import { EventService } from '../services/EventService';
-import { EventLog } from '../types/events';
+import { EventLog, EventFilter } from '../types/events';
 import { fullCode, getEventDescription } from '../utils/eventCodes';
 import { TestTrace, TraceEntry } from './types';
 
@@ -19,7 +20,10 @@ import { TestTrace, TraceEntry } from './types';
  * const event = await tracer.waitForEvent({ eventCode: 0x1006 });
  * tracer.logAssert('toHaveEventCode(0x1006)', event !== null);
  *
- * await tracer.finish('passed', './traces');   // saves file + notifies dashboard
+ * await tracer.finish('passed', {
+ *   traceDir: './traces',
+ *   dashboardUrl: 'http://localhost:3333',
+ * }); // saves file + notifies dashboard
  * ```
  */
 export class TestTracer {
@@ -39,16 +43,10 @@ export class TestTracer {
     this.entries = [];
 
     // Auto-subscribe to device events and record them
-    this.monitor = new EventMonitor(this.eventService, this.deviceIds, {});
-    this.monitor['pendingResolvers']; // access private to verify
+    this.monitor = new EventMonitor(this.eventService, this.deviceIds, {
+      onEvent: (event) => this.recordDeviceEvent(event),
+    });
     await this.monitor.start();
-
-    // Patch the monitor's onEvent to also record entries
-    const original = (this.monitor as unknown as { onEvent: (e: EventLog) => void }).onEvent.bind(this.monitor);
-    (this.monitor as unknown as { onEvent: (e: EventLog) => void }).onEvent = (event: EventLog) => {
-      this.recordDeviceEvent(event);
-      original(event);
-    };
   }
 
   private recordDeviceEvent(event: EventLog): void {
@@ -84,13 +82,22 @@ export class TestTracer {
     });
   }
 
-  /** Convenience: wait for an event and auto-record it */
-  waitForEvent(
-    filter: Parameters<EventMonitor['waitForEvent']>[0] extends number ? never : Parameters<EventMonitor['waitForEvent']>[0],
-    timeoutMs = 5000,
-  ): Promise<EventLog | null> {
+  /**
+   * Wait for a matching event within timeout.
+   * Events are still recorded to trace even when they do not match this filter.
+   */
+  async waitForEvent(filter: EventFilter = {}, timeoutMs = 5000): Promise<EventLog | null> {
     if (!this.monitor) throw new Error('TestTracer not started');
-    return this.monitor.waitForEvent(timeoutMs);
+
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return null;
+
+      const event = await this.monitor.waitForEvent(remaining);
+      if (!event) return null;
+      if (matchesFilter(event, filter)) return event;
+    }
   }
 
   /**

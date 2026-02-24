@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ts-watch",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["tsc", "--watch", "--noEmit"],
+      "port": 0
+    },
+    {
+      "name": "jest-watch",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["jest", "--watch", "--no-coverage"],
+      "port": 0
+    },
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["ts-node", "examples/dashboard-standalone.ts"],
+      "port": 3333
+    }
+  ]
+}
